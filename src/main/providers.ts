@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import fs from 'node:fs'
+import path from 'node:path'
 import type { ChatMessage, Provider, Session, Settings } from '../shared/types'
 import { getKey, messageImagePath } from './store'
 import { explain as studyPalExplain, STUDYPAL_MODEL } from './studypal'
@@ -8,6 +9,32 @@ import { explain as studyPalExplain, STUDYPAL_MODEL } from './studypal'
 // ---------- Model discovery ----------
 
 const NON_CHAT = /(embed|tts|whisper|moderation|rerank|dall-e|imagen|veo|transcribe|audio|realtime|speech|guard|davinci|babbage|aqa|image-generation|sora)/i
+
+/** Where the Windows installers put each local app (per-user installs). */
+const INSTALL_DIRS: Record<string, string[]> = {
+  lmstudio: ['Programs/LM Studio'],
+  ollama: ['Programs/Ollama']
+}
+function installed(id: string): boolean {
+  const base = process.env.LOCALAPPDATA
+  return !!base && (INSTALL_DIRS[id] ?? []).some((d) => fs.existsSync(path.join(base, d)))
+}
+
+/**
+ * What to do when a local server does not answer: install the app, or start
+ * its server (a model loaded in LM Studio is not a running server).
+ */
+export function localHelp(p: Provider): string {
+  if (p.id === 'lmstudio')
+    return installed('lmstudio')
+      ? 'LM Studio’s server isn’t running. In LM Studio, open the Developer tab and switch on “Start server” (port 1234). Wini finds it on its own.'
+      : 'LM Studio isn’t installed. Get it free at lmstudio.ai, download a model, then switch on its server in the Developer tab.'
+  if (p.id === 'ollama')
+    return installed('ollama')
+      ? 'Ollama isn’t running. Start the Ollama app (it runs in the tray) and Wini finds it on its own.'
+      : 'Ollama isn’t installed. Get it free at ollama.com, then run a model, for example “ollama run llama3.2”.'
+  return `Nothing answered at ${p.baseUrl}. Make sure the server is running.`
+}
 
 export async function listModels(p: Provider): Promise<string[]> {
   if (p.kind === 'studypal') return [STUDYPAL_MODEL]
@@ -22,9 +49,15 @@ export async function listModels(p: Provider): Promise<string[]> {
   }
 
   // OpenAI-compatible: plain GET /models (some providers return a bare array).
-  const res = await fetch(p.baseUrl.replace(/\/$/, '') + '/models', {
-    headers: key ? { Authorization: `Bearer ${key}` } : {}
-  })
+  let res: Response
+  try {
+    res = await fetch(p.baseUrl.replace(/\/$/, '') + '/models', {
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
+      signal: AbortSignal.timeout(p.keyRequired ? 20_000 : 4_000)
+    })
+  } catch (e) {
+    throw new Error(p.keyRequired ? `Couldn't reach ${p.name}. Check your internet connection.` : localHelp(p), { cause: e })
+  }
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${(await res.text()).slice(0, 300)}`)
   const json = (await res.json()) as unknown
   const list = (Array.isArray(json) ? json : ((json as { data?: unknown[] }).data ?? [])) as {

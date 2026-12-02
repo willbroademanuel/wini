@@ -41,9 +41,15 @@ export function Home({ settings, save, openProviders }: {
   const [error, setError] = useState('')
   const [status, setStatus] = useState<StudyPalStatus | null>(null)
 
+  // Placeholders show only while this is in flight, never forever after a failure.
+  const [loading, setLoading] = useState(false)
   useEffect(() => {
     if (!signedIn) return setStatus(null)
-    void window.wini.studypal.status(true).then((r) => r.status && setStatus(r.status))
+    setLoading(true)
+    void window.wini.studypal
+      .status(true)
+      .then((r) => r.status && setStatus(r.status))
+      .finally(() => setLoading(false))
   }, [signedIn])
 
   const connect = async () => {
@@ -77,7 +83,7 @@ export function Home({ settings, save, openProviders }: {
           <>
             <h1>You’re all set</h1>
             <p className="sub">Wini answers with your StudyPal account{status ? ` · ${status.plan.name} plan` : ''}.</p>
-            {status && (
+            {status ? (
               <div className="stats">
                 <div>
                   <b>{limit?.capped ? `${limit.remaining} of ${limit.limit}` : 'Unlimited'}</b>
@@ -89,6 +95,15 @@ export function Home({ settings, save, openProviders }: {
                     <span>AI credits left</span>
                   </div>
                 )}
+              </div>
+            ) : loading && (
+              <div className="stats" aria-busy="true" aria-label="Loading your StudyPal usage">
+                {[0, 1].map((i) => (
+                  <div key={i}>
+                    <span className="skel num" />
+                    <span className="skel txt" />
+                  </div>
+                ))}
               </div>
             )}
             <div className="actions">

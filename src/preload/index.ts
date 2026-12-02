@@ -17,6 +17,8 @@ const api = {
     save: (s: Settings): Promise<{ settings: Settings; errors: string[] }> => ipcRenderer.invoke('settings:save', s),
     setKey: (id: string, key: string): Promise<Result> => ipcRenderer.invoke('provider:setKey', id, key),
     fetchModels: (id: string): Promise<Result> => ipcRenderer.invoke('provider:fetchModels', id),
+    /** Per local provider id: null when it answered, else what to do to start it. */
+    detectLocal: (): Promise<Record<string, string | null>> => ipcRenderer.invoke('provider:detectLocal'),
     onChanged: (cb: (s: Settings) => void) => on('settings:changed', cb),
     onTab: (cb: (tab: string) => void) => on('settings:tab', cb)
   },

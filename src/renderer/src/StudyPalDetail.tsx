@@ -80,7 +80,7 @@ export function StudyPalDetail({ settings, save }: { settings: S; save: (s: S) =
         </div>
       </div>
 
-      {status && (
+      {status ? (
         <div className="sp-stats">
           <div>
             <b>{limit?.capped ? `${limit.remaining} of ${limit.limit}` : 'Unlimited'}</b>
@@ -93,6 +93,17 @@ export function StudyPalDetail({ settings, save }: { settings: S; save: (s: S) =
             </div>
           )}
         </div>
+      ) : (
+        !error && (
+          <div className="sp-stats" aria-busy="true" aria-label="Loading your StudyPal usage">
+            {[0, 1].map((i) => (
+              <div key={i}>
+                <span className="skel num" />
+                <span className="skel txt" />
+              </div>
+            ))}
+          </div>
+        )
       )}
       {error && <div className="banner">{error}</div>}
 

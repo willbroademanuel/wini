@@ -1,23 +1,10 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import type { Provider, SessionSummary, Settings as S } from '../../shared/types'
-import {
-  IconCheck,
-  IconExternal,
-  IconEye,
-  IconHistory,
-  IconHome,
-  IconPlug,
-  IconPlus,
-  IconRetry,
-  IconSliders,
-  IconSnip,
-  IconStar,
-  IconText,
-  IconTrash
-} from './icons'
+import { useEffect, useState, type KeyboardEvent } from 'react'
+import type { SessionSummary, Settings as S } from '../../shared/types'
+import { IconHistory, IconHome, IconPlug, IconSliders, IconSnip, IconText, IconTrash } from './icons'
 import mascot from './assets/mascot.svg'
 import { StudyPalDetail } from './StudyPalDetail'
 import { Home } from './Home'
+import { ProviderLogo, ProviderModal, providerStatus, shortName } from './ProviderModal'
 
 type Tab = 'home' | 'providers' | 'general' | 'history'
 
@@ -77,80 +64,79 @@ export function Settings({ initialTab }: { initialTab: string }) {
 // ---------------- Providers ----------------
 
 function Providers({ settings, save }: { settings: S; save: (s: S) => Promise<void> }) {
-  const [selected, setSelected] = useState(settings.defaultModel?.providerId ?? settings.providers[0].id)
-  const provider = settings.providers.find((p) => p.id === selected) ?? settings.providers[0]
+  // Local servers: looked for when this page opens and whenever the window is
+  // focused again (e.g. after starting LM Studio's server).
+  const [local, setLocal] = useState<Record<string, string | null>>({})
+  const detect = () => window.wini.settings.detectLocal().then(setLocal)
+  useEffect(() => {
+    const onFocus = () => void detect()
+    onFocus()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
 
-  const favorites = settings.providers.flatMap((p) =>
-    p.enabled ? p.favorites.map((m) => ({ p, m, key: `${p.id}::${m}` })) : []
-  )
-  const defKey = settings.defaultModel ? `${settings.defaultModel.providerId}::${settings.defaultModel.model}` : ''
-  const defProvider = settings.providers.find((p) => p.id === settings.defaultModel?.providerId)
-
-  const addCustom = () => {
-    const id = 'custom-' + Date.now().toString(36)
-    const p: Provider = {
-      id, name: 'Custom provider', kind: 'openai', baseUrl: 'https://', keyRequired: true,
-      enabled: true, hasKey: false, models: [], favorites: [], preset: false
-    }
-    void save({ ...settings, providers: [...settings.providers, p] })
-    setSelected(id)
-  }
+  const [modal, setModal] = useState<{ startAt?: string } | null>(null)
+  const def = settings.defaultModel
+  const provider = settings.providers.find((p) => p.id === def?.providerId)
+  const st = provider ? providerStatus(provider, local[provider.id]) : null
+  const otherModels = provider && provider.kind !== 'studypal' ? provider.models : []
 
   return (
     <main className="page">
       <h1>Providers</h1>
-      <p className="lead">Sign in with StudyPal for the easiest start, or add your own API key and Wini fetches that provider’s models for you.</p>
+      <p className="lead">Who answers your snips. StudyPal needs no key; or bring your own from any provider.</p>
 
-      <div className="card default-card">
-        <div className="label">
-          <b>Default model</b>
-          <div className="muted" style={{ fontSize: 12.5 }}>
-            {settings.defaultModel ? `Used for every new snip. ${defProvider?.name ?? ''}` : 'Add a key below to pick one.'}
+      {provider && def ? (
+        <div className="card current-card">
+          <ProviderLogo p={provider} size={52} />
+          <div className="cc-text">
+            <span className="cc-kicker">Answering your snips</span>
+            <b>{shortName(provider)}</b>
+            {provider.kind === 'studypal' ? (
+              <span className="muted">The model your StudyPal plan includes</span>
+            ) : otherModels.length > 1 ? (
+              <select className="select cc-model" value={def.model} aria-label="Model"
+                onChange={(e) => void save({ ...settings, defaultModel: { providerId: provider.id, model: e.target.value } })}>
+                {!otherModels.includes(def.model) && <option value={def.model}>{def.model}</option>}
+                {otherModels.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            ) : (
+              <span className="muted mono">{def.model}</span>
+            )}
+          </div>
+          {st && <span className={'chip ' + st.tone}>{st.text}</span>}
+          <div className="cc-actions">
+            <button className="btn primary" onClick={() => setModal({})}>Change provider</button>
+            {provider.kind !== 'studypal' && (
+              <button className="btn ghost sm" onClick={() => setModal({ startAt: provider.id })}>Manage {shortName(provider)}</button>
+            )}
           </div>
         </div>
-        <select
-          className="select"
-          style={{ width: 300 }}
-          value={defKey}
-          disabled={!favorites.length && !defKey}
-          onChange={(e) => {
-            const [providerId, ...rest] = e.target.value.split('::')
-            void save({ ...settings, defaultModel: { providerId, model: rest.join('::') } })
-          }}
-        >
-          {!defKey && <option value="">No model yet</option>}
-          {defKey && !favorites.some((f) => f.key === defKey) && (
-            <option value={defKey}>{settings.defaultModel!.model}</option>
-          )}
-          {settings.providers.map((p) =>
-            p.enabled && p.favorites.length ? (
-              <optgroup key={p.id} label={p.name}>
-                {p.favorites.map((m) => <option key={m} value={`${p.id}::${m}`}>{m}</option>)}
-              </optgroup>
-            ) : null
-          )}
-        </select>
-      </div>
-
-      <div className="providers">
-        <div className="card plist">
-          {settings.providers.map((p) => (
-            <button key={p.id} className={'pitem' + (p.id === provider.id ? ' on' : '')} onClick={() => setSelected(p.id)}>
-              <span className={'dot' + (p.hasKey || (!p.keyRequired && p.models.length) ? ' ok' : '')} />
-              <span className="name">{p.name}</span>
-              {p.models.length > 0 && p.kind !== 'studypal' && <span className="count">{p.models.length}</span>}
-            </button>
-          ))}
-          <button className="pitem" onClick={addCustom} style={{ color: 'var(--accent-text)' }}>
-            <IconPlus size={14} /> <span className="name">Add custom</span>
-          </button>
+      ) : (
+        <div className="card current-card empty">
+          <div className="cc-text">
+            <span className="cc-kicker">Answering your snips</span>
+            <b>No provider yet</b>
+            <span className="muted">Pick one and Wini is ready to explain anything on your screen.</span>
+          </div>
+          <div className="cc-actions">
+            <button className="btn primary" onClick={() => setModal({})}>Choose a provider</button>
+          </div>
         </div>
-        {provider.kind === 'studypal' ? (
-          <StudyPalDetail settings={settings} save={save} />
-        ) : (
-          <ProviderDetail key={provider.id} provider={provider} settings={settings} save={save} onDeleted={() => setSelected(settings.providers[0].id)} />
-        )}
-      </div>
+      )}
+
+      {provider?.kind === 'studypal' && <StudyPalDetail settings={settings} save={save} />}
+
+      {modal && (
+        <ProviderModal
+          settings={settings}
+          save={save}
+          local={local}
+          recheckLocal={async () => void (await detect())}
+          startAt={modal.startAt}
+          onClose={() => setModal(null)}
+        />
+      )}
     </main>
   )
 }
@@ -162,168 +148,6 @@ function ago(t?: number) {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`
   return new Date(t).toLocaleDateString()
-}
-
-function ProviderDetail({ provider: p, settings, save, onDeleted }: {
-  provider: Provider; settings: S; save: (s: S) => Promise<void>; onDeleted: () => void
-}) {
-  const [key, setKey] = useState('')
-  const [showKey, setShowKey] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [filter, setFilter] = useState('')
-  const [baseUrl, setBaseUrl] = useState(p.baseUrl)
-  const [name, setName] = useState(p.name)
-  const editableUrl = !p.preset || !p.keyRequired
-
-  const patch = (changes: Partial<Provider>) =>
-    save({ ...settings, providers: settings.providers.map((x) => (x.id === p.id ? { ...x, ...changes } : x)) })
-
-  const run = async (fn: () => Promise<{ error?: string }>) => {
-    setBusy(true)
-    setError('')
-    const r = await fn()
-    setBusy(false)
-    if (r.error) setError(r.error)
-  }
-
-  const saveKey = () =>
-    run(async () => {
-      const r = await window.wini.settings.setKey(p.id, key)
-      if (!r.error) setKey('')
-      return r
-    })
-
-  const toggleFav = (m: string) =>
-    patch({ favorites: p.favorites.includes(m) ? p.favorites.filter((x) => x !== m) : [...p.favorites, m] })
-
-  const isDefault = (m: string) => settings.defaultModel?.providerId === p.id && settings.defaultModel.model === m
-
-  const models = useMemo(() => {
-    const f = filter.toLowerCase()
-    const list = p.models.filter((m) => m.toLowerCase().includes(f))
-    return [...list.filter((m) => p.favorites.includes(m)), ...list.filter((m) => !p.favorites.includes(m))].slice(0, 500)
-  }, [p.models, p.favorites, filter])
-
-  const ready = p.hasKey || !p.keyRequired
-
-  return (
-    <div className="card pdetail">
-      <div className="inline" style={{ justifyContent: 'space-between' }}>
-        {p.preset ? <h2>{p.name}</h2> : (
-          <input className="input" style={{ maxWidth: 280, fontWeight: 600 }} value={name}
-            onChange={(e) => setName(e.target.value)} onBlur={() => name !== p.name && patch({ name })} />
-        )}
-        <div className="inline">
-          <span className="muted" style={{ fontSize: 12.5 }}>Show in chat</span>
-          <button className={'toggle' + (p.enabled ? ' on' : '')} onClick={() => patch({ enabled: !p.enabled })} />
-        </div>
-      </div>
-
-      {editableUrl ? (
-        <div className="field">
-          <label>Base URL</label>
-          <input className="input" value={baseUrl} placeholder="https://api.example.com/v1"
-            onChange={(e) => setBaseUrl(e.target.value)} onBlur={() => baseUrl !== p.baseUrl && patch({ baseUrl: baseUrl.trim() })} />
-          <div className="hint">{p.preset ? 'Local server: no key needed. Start it, then fetch models.' : 'Any OpenAI-compatible endpoint (the URL that ends before /chat/completions).'}</div>
-        </div>
-      ) : (
-        <div className="muted" style={{ fontSize: 12.5, marginTop: 4, fontFamily: 'var(--mono)' }}>{p.baseUrl}</div>
-      )}
-
-      {(p.keyRequired || !p.preset) && (
-        <div className="field">
-          <label>API key</label>
-          <div className="inline">
-            <div style={{ position: 'relative', flex: 1 }}>
-              <input
-                className="input"
-                type={showKey ? 'text' : 'password'}
-                value={key}
-                placeholder={p.hasKey ? '••••••••••••  saved (paste to replace)' : 'Paste your API key'}
-                onChange={(e) => setKey(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && key.trim() && saveKey()}
-                style={{ paddingRight: 36 }}
-              />
-              <button className="icon-btn" style={{ position: 'absolute', right: 2, top: 2 }} title="Show" onClick={() => setShowKey(!showKey)}><IconEye size={15} /></button>
-            </div>
-            <button className="btn primary" disabled={!key.trim() || busy} onClick={saveKey}>
-              {busy ? <IconRetry size={14} /> : <IconCheck size={14} />} Save
-            </button>
-            {p.hasKey && (
-              <button className="btn danger" disabled={busy} onClick={() => run(() => window.wini.settings.setKey(p.id, ''))}>Remove</button>
-            )}
-          </div>
-          <div className="hint">
-            Stored encrypted on this PC with Windows DPAPI. Never leaves your machine except to call {p.name}.
-            {p.keyUrl && (
-              <> <a href="#" onClick={(e) => { e.preventDefault(); window.wini.app.openExternal(p.keyUrl!) }} style={{ color: 'var(--accent-text)' }}>
-                Get a key <IconExternal size={11} />
-              </a></>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="field">
-        <div className="inline" style={{ justifyContent: 'space-between' }}>
-          <label style={{ margin: 0 }}>Models</label>
-          <div className="inline">
-            {p.models.length > 6 && (
-              <input className="input" style={{ width: 200, height: 30 }} placeholder="Search models" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            )}
-            <button className="btn sm" disabled={!ready || busy} onClick={() => run(() => window.wini.settings.fetchModels(p.id))}>
-              <span className={busy ? 'spin' : ''} style={{ display: 'inline-flex' }}><IconRetry size={13} /></span> Refresh
-            </button>
-          </div>
-        </div>
-        {error ? (
-          <div className="status err">{error}</div>
-        ) : p.models.length ? (
-          <div className="status"><span className="dot ok" /> {p.models.length} models · updated {ago(p.modelsFetchedAt)}</div>
-        ) : null}
-        <div className="models">
-          {models.length === 0 ? (
-            <div className="none">
-              {!ready ? 'Add an API key to load models.' : busy ? 'Loading models…' : filter ? 'No matches.' : 'No models yet. Press Refresh.'}
-            </div>
-          ) : (
-            models.map((m) => (
-              <div key={m} className="model">
-                <button className={'icon-btn star' + (p.favorites.includes(m) ? ' on' : '')} style={{ width: 26, height: 26 }}
-                  title={p.favorites.includes(m) ? 'Remove from chat picker' : 'Show in chat picker'} onClick={() => toggleFav(m)}>
-                  <IconStar size={14} filled={p.favorites.includes(m)} />
-                </button>
-                <span className="id">{m}</span>
-                {isDefault(m) ? <span className="tag">Default</span> : (
-                  <button className="btn sm ghost use" onClick={() => {
-                    const favorites = p.favorites.includes(m) ? p.favorites : [...p.favorites, m]
-                    void save({
-                      ...settings,
-                      defaultModel: { providerId: p.id, model: m },
-                      providers: settings.providers.map((x) => (x.id === p.id ? { ...x, favorites } : x))
-                    })
-                  }}>Use as default</button>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {!p.preset && (
-        <div style={{ marginTop: 18 }}>
-          <button className="btn danger" onClick={async () => {
-            await window.wini.settings.setKey(p.id, '')
-            const next = { ...settings, providers: settings.providers.filter((x) => x.id !== p.id) }
-            if (next.defaultModel?.providerId === p.id) next.defaultModel = null
-            await save(next)
-            onDeleted()
-          }}><IconTrash size={14} /> Delete provider</button>
-        </div>
-      )}
-    </div>
-  )
 }
 
 // ---------------- General ----------------

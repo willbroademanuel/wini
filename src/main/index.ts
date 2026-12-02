@@ -666,6 +666,23 @@ function registerIpc() {
       return { settings: getSettings(), error: (e as Error).message }
     }
   })
+  // Local servers (Ollama, LM Studio): looked for quietly, so a running one
+  // shows up without pressing anything. Returns, per provider, null when it
+  // answered or what to do to start it.
+  ipcMain.handle('provider:detectLocal', async () => {
+    const local = getSettings().providers.filter((p) => p.preset && !p.keyRequired)
+    const results = await Promise.all(
+      local.map(async (p): Promise<[string, string | null]> => {
+        try {
+          broadcast('settings:changed', await refreshModels(p.id))
+          return [p.id, null]
+        } catch (e) {
+          return [p.id, (e as Error).message]
+        }
+      })
+    )
+    return Object.fromEntries(results)
+  })
   ipcMain.handle('provider:fetchModels', async (_e, id: string) => {
     try {
       const s = await refreshModels(id)
