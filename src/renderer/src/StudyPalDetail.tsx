@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Settings as S, StudyPalStatus } from '../../shared/types'
 import mascot from './assets/mascot.svg'
 
-const ERRORS: Record<string, string> = {
+export const ERRORS: Record<string, string> = {
   CANCELLED: 'Sign-in was cancelled.',
   INVALID_CODE: 'That sign-in link expired. Please try again.',
   ACCOUNT_SUSPENDED: 'This StudyPal account is suspended.',

@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { ChatMessage, Session, Settings, StudyPalStatus, WiniLimit } from '../shared/types'
-import { getKey, messageImagePath, setKey } from './store'
+import { connectPage } from './connectPage'
+import { getKey, getSettings, messageImagePath, setKey } from './store'
 
 // "Sign in with StudyPal": Wini uses a StudyPal account instead of an API key.
 // StudyPal handles Wini like its AI tutor (a message cap per plan, replies paid
@@ -121,10 +122,6 @@ async function authed<T>(path: string, init: { method: string; body?: string; si
 
 let pending: { cancel: () => void } | null = null
 
-const page = (title: string, body: string) => `<!doctype html><meta charset="utf-8"><title>Wini</title>
-<body style="font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;color:#2a1d3d;background:#f6f4ff">
-<div style="text-align:center;max-width:420px"><h1 style="font-size:22px">${title}</h1><p style="color:#5b5470">${body}</p></div>`
-
 /** Opens StudyPal in the browser and waits for the student to press Allow. */
 export async function connect(): Promise<StudyPalStatus> {
   pending?.cancel()
@@ -138,11 +135,7 @@ export async function connect(): Promise<StudyPalStatus> {
       if (url.pathname !== '/callback') return void res.writeHead(404).end()
       const ok = url.searchParams.get('state') === state && url.searchParams.get('code')
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end(
-        ok
-          ? page('Wini is connected', 'You can close this tab and go back to Wini. / Unaweza kufunga ukurasa huu na kurudi kwenye Wini.')
-          : page('Not connected', 'You can close this tab. / Unaweza kufunga ukurasa huu.')
-      )
+      res.end(connectPage(!!ok, getSettings().hotkeySnip))
       finish()
       if (ok) resolve(url.searchParams.get('code')!)
       else reject(new StudyPalError(url.searchParams.get('error') === 'access_denied' ? 'CANCELLED' : 'CONNECT_FAILED', 'Sign-in was cancelled.'))

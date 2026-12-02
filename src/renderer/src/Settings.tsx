@@ -5,6 +5,7 @@ import {
   IconExternal,
   IconEye,
   IconHistory,
+  IconHome,
   IconPlug,
   IconPlus,
   IconRetry,
@@ -16,11 +17,12 @@ import {
 } from './icons'
 import mascot from './assets/mascot.svg'
 import { StudyPalDetail } from './StudyPalDetail'
+import { Home } from './Home'
 
-type Tab = 'providers' | 'general' | 'history'
+type Tab = 'home' | 'providers' | 'general' | 'history'
 
 export function Settings({ initialTab }: { initialTab: string }) {
-  const [tab, setTab] = useState<Tab>((initialTab as Tab) || 'providers')
+  const [tab, setTab] = useState<Tab>((initialTab as Tab) || 'home')
   const [settings, setSettings] = useState<S | null>(null)
   const [errors, setErrors] = useState<string[]>([])
 
@@ -53,6 +55,7 @@ export function Settings({ initialTab }: { initialTab: string }) {
             <span>Your screen tutor</span>
           </div>
         </div>
+        <button className={'nav' + (tab === 'home' ? ' on' : '')} onClick={() => setTab('home')}><IconHome /> Home</button>
         <button className={'nav' + (tab === 'providers' ? ' on' : '')} onClick={() => setTab('providers')}><IconPlug /> Providers</button>
         <button className={'nav' + (tab === 'general' ? ' on' : '')} onClick={() => setTab('general')}><IconSliders /> General</button>
         <button className={'nav' + (tab === 'history' ? ' on' : '')} onClick={() => setTab('history')}><IconHistory /> History</button>
@@ -63,6 +66,7 @@ export function Settings({ initialTab }: { initialTab: string }) {
           <a className="maker" href="https://watulab.com/wini/" target="_blank" rel="noreferrer">A WatuLab Digital product</a>
         </div>
       </aside>
+      {tab === 'home' && <Home settings={settings} save={save} openProviders={() => setTab('providers')} />}
       {tab === 'providers' && <Providers settings={settings} save={save} />}
       {tab === 'general' && <General settings={settings} save={save} errors={errors} />}
       {tab === 'history' && <History />}

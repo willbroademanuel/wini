@@ -98,7 +98,7 @@ function createOverlay() {
   load(overlay, '/overlay')
 }
 
-function openSettings(tab = 'providers') {
+function openSettings(tab = 'home') {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.webContents.send('settings:tab', tab)
     settingsWin.show()
@@ -602,7 +602,7 @@ function buildTray(s: Settings) {
       { label: 'Explain highlighted text', accelerator: s.hotkeyText, click: () => void explainSelectedText() },
       { type: 'separator' },
       { label: 'History', click: () => openSettings('history') },
-      { label: 'Settings', click: () => openSettings('providers') },
+      { label: 'Settings', click: () => openSettings('home') },
       { type: 'separator' },
       { label: 'Quit Wini', click: () => app.quit() }
     ])
@@ -796,7 +796,7 @@ app.on('web-contents-created', (_e, wc) => {
     if (!(isDev && url.startsWith(process.env.ELECTRON_RENDERER_URL!))) e.preventDefault()
   })
 })
-app.on('second-instance', () => openSettings('providers'))
+app.on('second-instance', () => openSettings('home'))
 app.on('window-all-closed', () => {
   /* keep running in the tray */
 })
@@ -813,6 +813,6 @@ app.whenReady().then(() => {
   const errors = applySettings(s)
   void startHelper().catch(() => {})
   const hidden = process.argv.includes('--hidden')
-  if (!s.defaultModel || errors.length) openSettings(errors.length ? 'general' : 'providers')
+  if (!s.defaultModel || errors.length) openSettings(errors.length ? 'general' : 'home')
   else if (!hidden) notify('Wini is ready', `Press ${s.hotkeySnip} to snip, or highlight text and press ${s.hotkeyText}.`)
 })

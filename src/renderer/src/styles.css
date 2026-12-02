@@ -305,3 +305,45 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .banner.info .btn { flex: none; }
 .chat .limit-line { text-align: center; font-size: 11.5px; color: var(--text-mute); padding: 0 12px 8px; font-variant-numeric: tabular-nums; }
 .chat .limit-line.low { color: var(--danger); }
+
+/* Home: StudyPal first, own key beside it */
+.home { display: flex; flex-direction: column; gap: 18px; }
+.home > section { flex: none; }
+.hero {
+  position: relative; text-align: center; padding: 34px 32px 28px; border-radius: 18px; overflow: hidden;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(420px 220px at 0% 0%, rgba(255, 170, 140, .26), transparent 70%),
+    radial-gradient(420px 240px at 100% 0%, rgba(139, 133, 255, .28), transparent 70%),
+    var(--panel);
+}
+.hero h1 { font: 700 26px var(--font-display); letter-spacing: -.02em; margin: 18px 0 8px; }
+.hero .sub { color: var(--text-soft); margin: 0 auto; max-width: 470px; line-height: 1.55; }
+.hero .banner { max-width: 470px; margin: 16px auto 0; text-align: left; }
+.hero .actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+.hero .fine { font-size: 12px; color: var(--text-mute); margin: 14px auto 0; max-width: 440px; line-height: 1.5; }
+.btn.lg { height: 42px; padding: 0 18px; font-size: 14px; font-weight: 600; border-radius: 11px; gap: 8px; display: inline-flex; align-items: center; }
+.btn-mark { width: 20px; height: 20px; background: #fff; border-radius: 6px; padding: 2px; }
+
+.hero .bond { display: flex; align-items: center; justify-content: center; }
+.hero .tile { width: 72px; height: 72px; border-radius: 22px; overflow: hidden; display: grid; place-items: center; background: #fff; box-shadow: 0 12px 26px -12px rgba(76, 52, 160, .55), 0 0 0 4px var(--panel); }
+.hero .tile img { width: 100%; height: 100%; }
+.hero .tile.sp { background: #fff6f2; box-shadow: 0 12px 26px -12px rgba(224, 93, 60, .5), 0 0 0 4px var(--panel); }
+.hero .tile.sp img { width: 62%; height: 62%; }
+.hero .wire { position: relative; width: 96px; height: 72px; display: grid; place-items: center; }
+.hero .wire::before { content: ''; position: absolute; left: -4px; right: -4px; top: 50%; height: 3px; margin-top: -1.5px; background: repeating-linear-gradient(90deg, var(--border-strong) 0 7px, transparent 7px 12px); }
+.hero .knot { position: relative; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 600 18px var(--font); color: var(--text-mute); background: var(--panel); border: 2px dashed var(--border-strong); }
+.hero.linked .wire::before { background: linear-gradient(90deg, #6b5cf0, #e05d3c); border-radius: 3px; }
+.hero.linked .knot { color: #fff; background: var(--ok); border: 0; box-shadow: 0 0 0 5px var(--panel), 0 8px 18px -6px rgba(31, 157, 85, .6); }
+
+.hero .stats { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+.hero .stats > div { min-width: 170px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; background: var(--bg-soft); }
+.hero .stats b { display: block; font: 600 20px var(--font-display); font-variant-numeric: tabular-nums; }
+.hero .stats span { font-size: 12px; color: var(--text-mute); }
+
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.how .step { display: flex; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.how .n { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--accent-text); background: var(--accent-soft); }
+.how b { font-size: 13.5px; }
+.how p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-soft); line-height: 1.5; }
+.how .kbd { font-size: 11px; }
