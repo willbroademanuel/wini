@@ -2,13 +2,15 @@ import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import fs from 'node:fs'
 import type { ChatMessage, Provider, Session, Settings } from '../shared/types'
-import { getKey, sessionImagePath } from './store'
+import { getKey, messageImagePath } from './store'
+import { explain as studyPalExplain, STUDYPAL_MODEL } from './studypal'
 
 // ---------- Model discovery ----------
 
 const NON_CHAT = /(embed|tts|whisper|moderation|rerank|dall-e|imagen|veo|transcribe|audio|realtime|speech|guard|davinci|babbage|aqa|image-generation|sora)/i
 
 export async function listModels(p: Provider): Promise<string[]> {
+  if (p.kind === 'studypal') return [STUDYPAL_MODEL]
   const key = getKey(p.id)
   if (p.keyRequired && !key) throw new Error('Add an API key first.')
 
@@ -53,16 +55,25 @@ export function systemPrompt(s: Settings) {
     '- Do not repeat the selection back word for word and do not pad. For follow-ups, answer exactly what was asked.',
     '',
     level,
-    `Always answer in ${s.language || 'English'}.`,
+    answerLanguage(s),
     s.extraInstructions ? `\nExtra instructions from the student: ${s.extraInstructions}` : ''
   ].join('\n')
 }
 
+/** The chat window's SW/EN button wins over the language in Settings. */
+function answerLanguage(s: Settings) {
+  if (s.chatLang === 'sw')
+    return 'Always answer in Swahili (Kiswahili), the natural everyday Swahili spoken in Tanzania. Keep standard technical terms in English where students normally use them, and explain them in Swahili.'
+  return `Always answer in ${s.language || 'English'}.`
+}
+
+export const hasImage = (m: ChatMessage) => !!(m.image || m.hasImage)
+
 function userText(m: ChatMessage, session: Session, useOcr: boolean) {
   let t = m.text
-  if (m === session.messages[0] && session.selectedText)
-    t += `\n\nSelected text:\n"""\n${session.selectedText}\n"""`
-  if (m.hasImage && useOcr && m.ocrText)
+  const quote = m.quote ?? (m === session.messages[0] ? session.selectedText : undefined)
+  if (quote) t += `\n\nSelected text:\n"""\n${quote}\n"""`
+  if (hasImage(m) && useOcr && m.ocrText)
     t += `\n\n(The screen region was converted to text because this model cannot see images.)\nText in the selection:\n"""\n${m.ocrText}\n"""`
   return t
 }
@@ -84,17 +95,25 @@ export class NoVisionError extends Error {}
 
 export async function streamChat(a: StreamArgs): Promise<void> {
   const { provider: p, session } = a
+  // StudyPal answers on its side (its model per plan, its limits); the whole reply arrives at once.
+  if (p.kind === 'studypal') return a.onDelta(await studyPalExplain(session, a.settings, a.signal))
   const key = getKey(p.id)
   if (p.keyRequired && !key) throw new Error(`No API key set for ${p.name}. Open Settings to add one.`)
 
-  const imgPath = sessionImagePath(session)
-  const imgB64 = imgPath && !a.useOcr ? fs.readFileSync(imgPath).toString('base64') : null
   const history = session.messages.filter((m) => !m.error && m.text.trim() !== '')
+  // Each message carries its own snip; none are sent when using OCR text instead.
+  const b64 = (m: ChatMessage) => {
+    if (a.useOcr || m.role !== 'user') return null
+    const file = messageImagePath(session, m)
+    return file && fs.existsSync(file) ? fs.readFileSync(file).toString('base64') : null
+  }
+  const sentImage = history.some((m) => b64(m))
 
   if (p.kind === 'anthropic') {
     const client = new Anthropic({ apiKey: key || 'not-needed', baseURL: p.baseUrl })
     const messages: Anthropic.MessageParam[] = history.map((m) => {
-      if (m.role === 'user' && m.hasImage && imgB64)
+      const imgB64 = b64(m)
+      if (imgB64)
         return {
           role: 'user',
           content: [
@@ -120,7 +139,8 @@ export async function streamChat(a: StreamArgs): Promise<void> {
   const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
     { role: 'system', content: systemPrompt(a.settings) },
     ...history.map((m): OpenAI.Chat.ChatCompletionMessageParam => {
-      if (m.role === 'user' && m.hasImage && imgB64)
+      const imgB64 = b64(m)
+      if (imgB64)
         return {
           role: 'user',
           content: [
@@ -150,7 +170,7 @@ export async function streamChat(a: StreamArgs): Promise<void> {
   } catch (e) {
     // A 4xx before any output while sending an image usually means "no vision".
     const status = (e as { status?: number }).status
-    if (!got && imgB64 && status && status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429)
+    if (!got && sentImage && status && status >= 400 && status < 500 && status !== 401 && status !== 403 && status !== 429)
       throw new NoVisionError((e as Error).message)
     throw e
   }

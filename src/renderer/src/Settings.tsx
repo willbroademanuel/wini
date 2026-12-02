@@ -15,6 +15,7 @@ import {
   IconTrash
 } from './icons'
 import mascot from './assets/mascot.svg'
+import { StudyPalDetail } from './StudyPalDetail'
 
 type Tab = 'providers' | 'general' | 'history'
 
@@ -59,6 +60,7 @@ export function Settings({ initialTab }: { initialTab: string }) {
           <div>Snip <span className="kbd">{settings.hotkeySnip}</span></div>
           <div>Text <span className="kbd">{settings.hotkeyText}</span></div>
           <div style={{ marginTop: 6 }}>{connected} provider{connected === 1 ? '' : 's'} connected</div>
+          <a className="maker" href="https://watulab.com/wini/" target="_blank" rel="noreferrer">A WatuLab Digital product</a>
         </div>
       </aside>
       {tab === 'providers' && <Providers settings={settings} save={save} />}
@@ -93,7 +95,7 @@ function Providers({ settings, save }: { settings: S; save: (s: S) => Promise<vo
   return (
     <main className="page">
       <h1>Providers</h1>
-      <p className="lead">Add an API key and Wini fetches that provider’s models for you. Star the models you want in the chat window.</p>
+      <p className="lead">Sign in with StudyPal for the easiest start, or add your own API key and Wini fetches that provider’s models for you.</p>
 
       <div className="card default-card">
         <div className="label">
@@ -132,14 +134,18 @@ function Providers({ settings, save }: { settings: S; save: (s: S) => Promise<vo
             <button key={p.id} className={'pitem' + (p.id === provider.id ? ' on' : '')} onClick={() => setSelected(p.id)}>
               <span className={'dot' + (p.hasKey || (!p.keyRequired && p.models.length) ? ' ok' : '')} />
               <span className="name">{p.name}</span>
-              {p.models.length > 0 && <span className="count">{p.models.length}</span>}
+              {p.models.length > 0 && p.kind !== 'studypal' && <span className="count">{p.models.length}</span>}
             </button>
           ))}
           <button className="pitem" onClick={addCustom} style={{ color: 'var(--accent-text)' }}>
             <IconPlus size={14} /> <span className="name">Add custom</span>
           </button>
         </div>
-        <ProviderDetail key={provider.id} provider={provider} settings={settings} save={save} onDeleted={() => setSelected(settings.providers[0].id)} />
+        {provider.kind === 'studypal' ? (
+          <StudyPalDetail settings={settings} save={save} />
+        ) : (
+          <ProviderDetail key={provider.id} provider={provider} settings={settings} save={save} onDeleted={() => setSelected(settings.providers[0].id)} />
+        )}
       </div>
     </main>
   )
@@ -365,9 +371,66 @@ function HotkeyInput({ value, onChange }: { value: string; onChange: (v: string)
   )
 }
 
+// Answer languages. The value is the English name, which is what the model is told.
+// English and Swahili also switch the chat window (its EN/SW button).
+const LANGUAGES: [string, string][] = [
+  ['English', 'English'], ['Swahili', 'Kiswahili'], ['French', 'Français'], ['Arabic', 'العربية'],
+  ['Portuguese', 'Português'], ['Spanish', 'Español'], ['Amharic', 'አማርኛ'], ['Somali', 'Soomaali'],
+  ['Kinyarwanda', 'Ikinyarwanda'], ['Kirundi', 'Ikirundi'], ['Luganda', 'Luganda'], ['Hausa', 'Hausa'],
+  ['Yoruba', 'Yorùbá'], ['Igbo', 'Igbo'], ['Zulu', 'isiZulu'], ['Xhosa', 'isiXhosa'], ['Afrikaans', 'Afrikaans'],
+  ['Shona', 'chiShona'], ['Chichewa', 'Chichewa'], ['Malagasy', 'Malagasy'], ['Oromo', 'Afaan Oromoo'],
+  ['Tigrinya', 'ትግርኛ'], ['Lingala', 'Lingála'], ['Wolof', 'Wolof'],
+  ['German', 'Deutsch'], ['Italian', 'Italiano'], ['Dutch', 'Nederlands'], ['Polish', 'Polski'],
+  ['Russian', 'Русский'], ['Ukrainian', 'Українська'], ['Turkish', 'Türkçe'], ['Greek', 'Ελληνικά'],
+  ['Swedish', 'Svenska'], ['Norwegian', 'Norsk'], ['Danish', 'Dansk'], ['Finnish', 'Suomi'],
+  ['Czech', 'Čeština'], ['Romanian', 'Română'], ['Hungarian', 'Magyar'],
+  ['Hindi', 'हिन्दी'], ['Bengali', 'বাংলা'], ['Urdu', 'اردو'], ['Punjabi', 'ਪੰਜਾਬੀ'], ['Tamil', 'தமிழ்'],
+  ['Telugu', 'తెలుగు'], ['Marathi', 'मराठी'], ['Gujarati', 'ગુજરાતી'], ['Persian', 'فارسی'], ['Hebrew', 'עברית'],
+  ['Chinese (Simplified)', '简体中文'], ['Chinese (Traditional)', '繁體中文'], ['Japanese', '日本語'], ['Korean', '한국어'],
+  ['Vietnamese', 'Tiếng Việt'], ['Thai', 'ไทย'], ['Indonesian', 'Bahasa Indonesia'], ['Malay', 'Bahasa Melayu'],
+  ['Filipino', 'Filipino']
+]
+const OTHER = '__other'
+
+function LanguagePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const known = LANGUAGES.some(([v]) => v.toLowerCase() === value.trim().toLowerCase())
+  const [custom, setCustom] = useState(!known)
+  const [text, setText] = useState(known ? '' : value)
+  return (
+    <div style={{ display: 'flex', gap: 8 }}>
+      <select
+        className="select"
+        style={{ width: 190 }}
+        value={custom ? OTHER : (LANGUAGES.find(([v]) => v.toLowerCase() === value.trim().toLowerCase())?.[0] ?? OTHER)}
+        onChange={(e) => {
+          if (e.target.value === OTHER) return setCustom(true)
+          setCustom(false)
+          onChange(e.target.value)
+        }}
+      >
+        {LANGUAGES.map(([v, native]) => (
+          <option key={v} value={v}>{v === native ? v : `${v} · ${native}`}</option>
+        ))}
+        <option value={OTHER}>Other…</option>
+      </select>
+      {custom && (
+        <input
+          className="input"
+          style={{ width: 150 }}
+          placeholder="Type a language"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={() => text.trim() && text.trim() !== value && onChange(text.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        />
+      )}
+    </div>
+  )
+}
+
 function General({ settings, save, errors }: { settings: S; save: (s: S) => Promise<void>; errors: string[] }) {
   const set = <K extends keyof S>(k: K, v: S[K]) => void save({ ...settings, [k]: v })
-  const [lang, setLang] = useState(settings.language)
   const [extra, setExtra] = useState(settings.extraInstructions)
 
   return (
@@ -420,8 +483,8 @@ function General({ settings, save, errors }: { settings: S; save: (s: S) => Prom
           </select>
         </div>
         <div className="row">
-          <div className="label"><b>Answer language</b><span>Wini answers in this language, whatever the snip is in.</span></div>
-          <input className="input" style={{ width: 190 }} value={lang} onChange={(e) => setLang(e.target.value)} onBlur={() => lang !== settings.language && set('language', lang)} />
+          <div className="label"><b>Answer language</b><span>Wini answers in this language, whatever the snip is in. English and Swahili also switch the chat window.</span></div>
+          <LanguagePicker key={settings.language} value={settings.language} onChange={(v) => set('language', v)} />
         </div>
         <div className="row" style={{ display: 'block' }}>
           <div className="label" style={{ marginBottom: 8 }}><b>Extra instructions</b><span>Optional. For example: “I'm studying for a biology exam, relate things to exam questions.”</span></div>

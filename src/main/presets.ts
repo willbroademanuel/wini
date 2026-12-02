@@ -5,6 +5,8 @@ type Preset = Omit<Provider, 'hasKey' | 'models' | 'favorites' | 'enabled' | 'pr
 }
 
 const presets: Preset[] = [
+  // No key: "Sign in with StudyPal" (src/main/studypal.ts). keyRequired so 'hasKey' means signed in.
+  { id: 'studypal', name: 'StudyPal', kind: 'studypal', baseUrl: 'https://studypal.watulab.com', keyRequired: true, keyUrl: 'https://studypal.watulab.com' },
   { id: 'openai', name: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', keyRequired: true, keyUrl: 'https://platform.openai.com/api-keys' },
   { id: 'anthropic', name: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com', keyRequired: true, keyUrl: 'https://platform.claude.com/settings/keys' },
   { id: 'gemini', name: 'Google Gemini', kind: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', keyRequired: true, keyUrl: 'https://aistudio.google.com/apikey' },
