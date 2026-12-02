@@ -1,0 +1,28 @@
+appId: com.wini.app
+productName: Wini
+copyright: Copyright © Wini contributors
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources
+    to: .
+    filter:
+      - helper.ps1
+      - icon.png
+      - tray.png
+      - tray@2x.png
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: Wini
+  artifactName: Wini-Setup-${version}.${ext}
