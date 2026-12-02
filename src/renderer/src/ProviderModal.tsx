@@ -48,7 +48,7 @@ export function ProviderLogo({ p, size = 40 }: { p: Provider; size?: number }) {
   const logo = LOGOS[p.id]
   if (logo)
     return (
-      <span className="plogo brand" style={{ width: size, height: size }}>
+      <span className="plogo has-logo" style={{ width: size, height: size }}>
         <img src={logo} alt="" draggable={false} style={{ width: Math.round(size * 0.58), height: Math.round(size * 0.58) }} />
       </span>
     )

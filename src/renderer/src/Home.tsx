@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Settings as S, StudyPalStatus } from '../../shared/types'
 import mascot from './assets/mascot.svg'
 import studyPalMark from './assets/studypal-mark.svg'
-import { IconCheck, IconKey } from './icons'
+import { IconCheck, IconKey, IconPlus } from './icons'
 import { ERRORS } from './StudyPalDetail'
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -74,7 +74,7 @@ export function Home({ settings, save, openProviders }: {
         <div className="bond" aria-hidden>
           <div className="tile"><img src={mascot} alt="" draggable={false} /></div>
           <div className="wire">
-            <div className="knot">{usingStudyPal ? <IconCheck size={18} /> : '+'}</div>
+            <div className="knot">{usingStudyPal ? <IconCheck size={18} /> : <IconPlus size={16} />}</div>
           </div>
           <div className="tile sp"><img src={studyPalMark} alt="" draggable={false} /></div>
         </div>
@@ -107,12 +107,15 @@ export function Home({ settings, save, openProviders }: {
               </div>
             )}
             <div className="actions">
-              <button
-                className="btn primary lg"
-                onClick={() => window.wini.app.openExternal(status?.upgradeUrl ?? 'https://studypal.watulab.com/pricing')}
-              >
-                Get more messages
-              </button>
+              {/* Only when something has run out: messages in this window, or credits. */}
+              {status && ((limit?.capped && limit.remaining <= 0) || (status.credits && status.credits.balance <= 0)) && (
+                <button
+                  className="btn primary lg"
+                  onClick={() => window.wini.app.openExternal(status.upgradeUrl || 'https://studypal.watulab.com/pricing')}
+                >
+                  {limit?.capped && limit.remaining <= 0 ? 'Get more messages' : 'Top up credits'}
+                </button>
+              )}
               {ownKeyBtn}
             </div>
           </>
@@ -137,7 +140,7 @@ export function Home({ settings, save, openProviders }: {
                       className="btn primary lg"
                       onClick={() => void save({ ...settings, defaultModel: { providerId: 'studypal', model: 'StudyPal' } })}
                     >
-                      <img src={studyPalMark} alt="" className="btn-mark" /> Use StudyPal
+                      <img src={studyPalMark} alt="" className="btn-mark" /> Switch to StudyPal
                     </button>
                   ) : (
                     <button className="btn primary lg" onClick={() => void connect()}>
