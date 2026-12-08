@@ -1,7 +1,7 @@
 {
   "name": "wini",
   "productName": "Wini",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Snip anything on your screen and get it explained by an AI tutor. Bring your own API keys.",
   "main": "out/main/index.js",
   "author": {

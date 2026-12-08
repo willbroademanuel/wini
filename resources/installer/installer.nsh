@@ -30,6 +30,12 @@
   ; which looks blurry and pixelated on scaled displays.
   ManifestDPIAware true
 
+  ; electron-builder sets "nevershow"; "hide" adds a Show details button under the progress bar, like Sunrise.
+  ShowInstDetails hide
+  !ifdef BUILD_UNINSTALLER
+    ShowUninstDetails hide
+  !endif
+
   !ifdef BUILD_UNINSTALLER
     Function un.WiniGuiInit
       !insertmacro WiniHeader
@@ -49,6 +55,32 @@
     FunctionEnd
     Function WiniFinishShow
       !insertmacro WiniSide shy $mui.FinishPage.Image
+    FunctionEnd
+
+    ; The app arrives as one archive that unpacks silently, so once it has landed this lists every
+    ; file in the details box. Push "" for $INSTDIR itself; it recurses into subfolders.
+    Function WiniListFiles
+      Exch $R0
+      Push $R1
+      Push $R2
+      FindFirst $R1 $R2 "$INSTDIR$R0\*.*"
+      ${DoWhile} $R2 != ""
+        ${If} $R2 != "."
+        ${AndIf} $R2 != ".."
+          ${If} ${FileExists} "$INSTDIR$R0\$R2\*.*"
+            Push "$R0\$R2"
+            Call WiniListFiles
+          ${Else}
+            StrCpy $R2 "$R0\$R2" "" 1
+            DetailPrint "Installed: $R2"
+          ${EndIf}
+        ${EndIf}
+        FindNext $R1 $R2
+      ${Loop}
+      FindClose $R1
+      Pop $R2
+      Pop $R1
+      Pop $R0
     FunctionEnd
   !endif
 !macroend
@@ -150,6 +182,8 @@
     !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
   !endif
 
+  !define MUI_FINISHPAGE_LINK "A product of WatuLab Digital - watulab.com"
+  !define MUI_FINISHPAGE_LINK_LOCATION "https://watulab.com"
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW WiniFinishShow
   !insertmacro MUI_PAGE_FINISH
 !macroend
@@ -210,6 +244,10 @@
   ; Wini 0.1.0 shipped as com.wini.app; Windows tracks installs by app ID, so remove that copy
   ; quietly instead of leaving a second "Wini" in Apps. Chats and settings are untouched.
   !macro customCheckAppRunning
+    ; electron-builder turns the details list off as installing starts; turn it back on so
+    ; Show details has something to show.
+    SetDetailsPrint both
+    DetailPrint "Getting ready to install Wini ${VERSION}..."
     !insertmacro IS_POWERSHELL_AVAILABLE
     !insertmacro _CHECK_APP_RUNNING
     ReadRegStr $R0 HKCU "Software\f708c763-a50a-56ab-806b-e36cb75b6c90" InstallLocation
@@ -221,6 +259,15 @@
     ${endif}
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "com.wini.app"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "com.wini.app"
+  !macroend
+
+  ; Runs right after the app files are unpacked into $INSTDIR. Also turns details back on here,
+  ; because an elevated "for all users" install skips customCheckAppRunning.
+  !macro customFiles_x64
+    SetDetailsPrint both
+    DetailPrint "Unpacked Wini into $INSTDIR"
+    Push ""
+    Call WiniListFiles
   !macroend
 
   !macro customInstall
