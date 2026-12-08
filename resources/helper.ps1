@@ -1,6 +1,7 @@
 # Wini helper: one long-lived process that answers JSON-line requests on stdin.
 #   {"id":1,"op":"copy"}               -> presses Ctrl+C in the focused app
 #   {"id":2,"op":"ocr","path":"x.png"} -> Windows built-in OCR on an image
+#   {"id":3,"op":"escwatch","on":true} -> prints {"event":"esc"} whenever Esc is pressed, in any app
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -23,6 +24,27 @@ public static class WiniKeys {
     }
     keybd_event(0x11, 0, 0, UIntPtr.Zero); keybd_event(0x43, 0, 0, UIntPtr.Zero);
     keybd_event(0x43, 0, 2, UIntPtr.Zero); keybd_event(0x11, 0, 2, UIntPtr.Zero);
+  }
+
+  // While a chat window is open, report Esc presses in any app so Wini can close the chat.
+  // Only reads the key state (no hook): Esc still reaches the app the user is in.
+  static volatile bool watching;
+  static Thread watcher;
+  public static void WatchEsc(bool on) {
+    watching = on;
+    if (!on || watcher != null) return;
+    watcher = new Thread(() => {
+      bool down = true; // ignore an Esc that is already held when watching starts
+      while (true) {
+        Thread.Sleep(30);
+        if (!watching) { down = true; continue; }
+        bool now = (GetAsyncKeyState(0x1B) & 0x8000) != 0;
+        if (now && !down) { lock (Console.Out) { Console.Out.WriteLine("{\"event\":\"esc\"}"); Console.Out.Flush(); } }
+        down = now;
+      }
+    });
+    watcher.IsBackground = true;
+    watcher.Start();
   }
 }
 "@
@@ -65,11 +87,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     switch ($cmd.op) {
       'copy' { [WiniKeys]::Copy(); $out = @{ id = $id; ok = $true } }
       'ocr' { $out = @{ id = $id; ok = $true; text = (Get-OcrText $cmd.path) } }
+      'escwatch' { [WiniKeys]::WatchEsc([bool]$cmd.on); $out = @{ id = $id; ok = $true } }
       default { throw "unknown op $($cmd.op)" }
     }
   } catch {
     $out = @{ id = $id; ok = $false; error = $_.Exception.Message }
   }
-  [Console]::Out.WriteLine(($out | ConvertTo-Json -Compress))
-  [Console]::Out.Flush()
+  $json = $out | ConvertTo-Json -Compress
+  [System.Threading.Monitor]::Enter([Console]::Out)
+  try { [Console]::Out.WriteLine($json); [Console]::Out.Flush() } finally { [System.Threading.Monitor]::Exit([Console]::Out) }
 }

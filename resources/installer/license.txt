@@ -1,0 +1,46 @@
+Wini - your screen tutor
+A WatuLab Digital product
+
+Before you install, please know:
+
+* Wini is free, open-source software. It is provided "as is", without any
+  warranty. We work hard to make it good, but we can't promise it is perfect.
+
+* Wini's answers come from the AI provider and model you choose. AI can be
+  wrong. Double-check anything important, especially for exams.
+
+* Signed in with StudyPal: your snips and questions go through StudyPal
+  (also by WatuLab Digital) to get your answer, use your StudyPal AI credits
+  and plan limits, and are not stored there.
+
+* With your own API key: the key stays on this computer, encrypted by
+  Windows. A snip and your questions are sent only to the provider you
+  picked, and any charges come from that provider, not from us.
+
+* Wini itself has no account of its own, no server and no tracking.
+
+The full licence follows.
+
+----------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 WatuLab Digital
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,4 +1,5 @@
-export type ProviderKind = 'anthropic' | 'openai'
+/** 'studypal': signed in with a StudyPal account instead of an API key. */
+export type ProviderKind = 'anthropic' | 'openai' | 'studypal'
 
 export interface Provider {
   id: string
@@ -33,13 +34,30 @@ export interface Settings {
   extraInstructions: string
   defaultModel: ModelRef | null
   providers: Provider[]
+  /** Language of the chat window and its answers, switched with the SW/EN button. */
+  chatLang: ChatLang
+}
+
+export type ChatLang = 'en' | 'sw'
+
+/** A snip or highlighted text sent with a message. */
+export interface Attachment {
+  /** Image file name in the sessions folder. */
+  image?: string
+  /** Highlighted text. */
+  quote?: string
 }
 
 export interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
-  /** True when the snipped image is attached to this message. */
+  /** True when the session's first snip (Session.image) belongs to this message. */
   hasImage?: boolean
+  /** A later snip or highlight sent into this chat. */
+  image?: string
+  quote?: string
+  /** Sent automatically ("Explain this."); shown as a small pill. */
+  auto?: boolean
   /** Text read from the image by OCR, used when a model can't see images. */
   ocrText?: string
   error?: boolean
@@ -58,6 +76,8 @@ export interface Session {
   selectedText?: string
   /** Set after a model couldn't read the image; sends OCR text instead. */
   useOcr?: boolean
+  /** A snip waiting for the user to type a question (when auto-explain is off). */
+  pending?: Attachment
   model: ModelRef | null
   messages: ChatMessage[]
 }
@@ -70,8 +90,28 @@ export interface SessionSummary {
   messageCount: number
 }
 
+/** Wini messages left on the student's StudyPal plan in the current window. */
+export interface WiniLimit {
+  capped: true
+  limit: number
+  used: number
+  remaining: number
+  windowHours: number
+  resetAt: string
+}
+
+export interface StudyPalStatus {
+  plan: { key: string; name: string }
+  limit: WiniLimit | { capped: false }
+  credits: { balance: number; dailyResetAt: string } | null
+  upgradeUrl: string
+}
+
 export interface ChatEvent {
   sessionId: string
-  type: 'delta' | 'done' | 'error' | 'status'
+  /** reload: the chat changed (a new snip arrived); fetch it again. */
+  type: 'delta' | 'done' | 'error' | 'status' | 'reload' | 'limit'
   text?: string
+  /** type 'limit': StudyPal messages left (null: not using StudyPal, or no cap). */
+  limit?: WiniLimit | null
 }

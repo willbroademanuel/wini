@@ -30,3 +30,5 @@ export const IconExternal = (p: P) => <I {...p}><path d="M14 4h6v6M20 4l-9 9M18 
 export const IconPlus = (p: P) => <I {...p}><path d="M12 5v14M5 12h14" /></I>
 export const IconEye = (p: P) => <I {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></I>
 export const IconSpark = (p: P) => <I {...p}><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" /></I>
+export const IconHome = (p: P) => <I {...p}><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z" /></I>
+export const IconKey = (p: P) => <I {...p}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></I>

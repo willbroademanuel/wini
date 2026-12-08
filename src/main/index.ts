@@ -7,7 +7,6 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
-  nativeImage,
   nativeTheme,
   Notification,
   screen,
@@ -18,26 +17,31 @@ import {
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ChatEvent, ModelRef, Provider, Session, Settings } from '../shared/types'
+import type { Attachment, ChatEvent, ChatLang, ModelRef, Provider, Session, Settings } from '../shared/types'
 import {
   clearSessions,
   deleteSession,
+  getChatBounds,
   getSettings,
   listSessions,
   loadSession,
+  messageImagePath,
   newSessionId,
+  saveChatBounds,
   saveSession,
   saveSettings,
-  sessionImagePath,
   sessionsDir,
   setKey,
   updateProvider
 } from './store'
 import { listModels, NoVisionError, streamChat } from './providers'
-import { ocrImage, pressCopy, startHelper, stopHelper } from './helper'
+import { ocrImage, pressCopy, startHelper, stopHelper, watchEsc } from './helper'
+import * as studypal from './studypal'
 
 if (!app.requestSingleInstanceLock()) app.quit()
-app.setAppUserModelId('com.wini.app')
+// Must match electron-builder's appId so taskbar buttons use the installed shortcut's icon.
+// Dev runs (electron.exe) get their own ID, or Windows caches the atom icon for the real one.
+app.setAppUserModelId(app.isPackaged ? 'com.watulab.wini' : 'com.watulab.wini.dev')
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
 const resource = (f: string) =>
@@ -94,7 +98,7 @@ function createOverlay() {
   load(overlay, '/overlay')
 }
 
-function openSettings(tab = 'providers') {
+function openSettings(tab = 'home') {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.webContents.send('settings:tab', tab)
     settingsWin.show()
@@ -107,7 +111,7 @@ function openSettings(tab = 'providers') {
     minWidth: 760,
     minHeight: 520,
     title: 'Wini',
-    icon: resource('icon.png'),
+    icon: resource('icon.ico'),
     backgroundColor: bg(),
     autoHideMenuBar: true,
     show: false,
@@ -135,6 +139,18 @@ function placeNear(anchor: Rectangle): Rectangle {
   return { x: Math.round(x), y: Math.round(y), width: CHAT_W, height: h }
 }
 
+/** The last chat window's size and place, if it still fits on a connected screen. */
+function rememberedBounds(): Rectangle | null {
+  const b = getChatBounds()
+  if (!b || b.width < 340 || b.height < 320) return null
+  const wa = screen.getDisplayMatching(b).workArea
+  const visible =
+    Math.min(b.x + b.width, wa.x + wa.width) - Math.max(b.x, wa.x) >= 120 &&
+    b.y >= wa.y - 8 && b.y <= wa.y + wa.height - 60
+  if (!visible) return null
+  return { ...b, width: Math.min(b.width, wa.width), height: Math.min(b.height, wa.height) }
+}
+
 function openChat(id: string, anchor?: Rectangle) {
   const existing = chatWins.get(id)
   if (existing && !existing.isDestroyed()) {
@@ -143,7 +159,7 @@ function openChat(id: string, anchor?: Rectangle) {
     return
   }
   const cursor = screen.getCursorScreenPoint()
-  const bounds = placeNear(anchor ?? { x: cursor.x, y: cursor.y, width: 1, height: 1 })
+  const bounds = rememberedBounds() ?? placeNear(anchor ?? { x: cursor.x, y: cursor.y, width: 1, height: 1 })
   const win = new BrowserWindow({
     ...bounds,
     minWidth: 340,
@@ -153,20 +169,49 @@ function openChat(id: string, anchor?: Rectangle) {
     skipTaskbar: false,
     alwaysOnTop: true,
     title: 'Wini',
-    icon: resource('icon.png'),
+    icon: resource('icon.ico'),
     backgroundColor: bg(),
     webPreferences: webPrefs()
   })
   chatWins.set(id, win)
+  lastChat = id
+  if (chatWins.size === 1) watchEsc(true, onGlobalEsc)
   win.once('ready-to-show', () => {
     win.show()
     win.focus()
   })
+  win.on('focus', () => (lastChat = id))
+  // Remember where the user put the window and how big they made it.
+  const remember = () => {
+    if (!win.isDestroyed() && !win.isMinimized() && !win.isMaximized()) saveChatBounds(win.getBounds())
+  }
+  win.on('moved', remember)
+  win.on('resized', remember)
   win.on('closed', () => {
     chatWins.delete(id)
     aborts.get(id)?.abort()
+    if (lastChat === id) lastChat = [...chatWins.keys()].pop() ?? null
+    if (chatWins.size === 0) watchEsc(false)
   })
   load(win, `/chat?id=${id}`)
+}
+
+/** The chat window used last, if one is still open. New snips go into it. */
+let lastChat: string | null = null
+function activeChat(): string | null {
+  const w = lastChat ? chatWins.get(lastChat) : undefined
+  return w && !w.isDestroyed() ? lastChat : null
+}
+
+// Esc in any app closes the chat window, like Esc inside it does.
+let snipEndedAt = 0
+function onGlobalEsc() {
+  // That Esc was for the snip overlay, or for a Wini window that handles Esc itself.
+  if (snipping || Date.now() - snipEndedAt < 500) return
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && (focused === settingsWin || [...chatWins.values()].includes(focused))) return
+  const id = activeChat()
+  if (id) chatWins.get(id)?.close()
 }
 
 function broadcast(channel: string, ...args: unknown[]) {
@@ -207,6 +252,7 @@ async function startSnip() {
 function cancelSnip() {
   if (!snipping) return
   snipping = false
+  snipEndedAt = Date.now()
   snip = null
   overlay?.hide()
   overlay?.webContents.send('overlay:reset')
@@ -216,6 +262,7 @@ function finishSnip(rect: Rectangle) {
   if (!snip || !overlay) return
   const { image, display } = snip
   snipping = false
+  snipEndedAt = Date.now()
   snip = null
   overlay.hide()
   overlay.webContents.send('overlay:reset')
@@ -234,11 +281,14 @@ function finishSnip(rect: Rectangle) {
   if (Math.max(width, height) > max)
     cropped = cropped.resize(width >= height ? { width: max, quality: 'best' } : { height: max, quality: 'best' })
 
+  // A chat is open: the snip goes into it. Otherwise it starts a new chat.
+  const into = activeChat()
   const id = newSessionId()
   fs.mkdirSync(sessionsDir(), { recursive: true })
-  const file = id + '.png'
+  const file = into ? `${into}-${Date.now().toString(36)}.png` : id + '.png'
   fs.writeFileSync(path.join(sessionsDir(), file), cropped.toPNG())
 
+  if (into) return void addToChat(into, { image: file })
   const anchor = {
     x: display.bounds.x + rect.x,
     y: display.bounds.y + rect.y,
@@ -288,7 +338,10 @@ async function explainSelectedText() {
     // Nothing selectable (e.g. scanned PDF) - fall back to snipping.
     return startSnip()
   }
-  createSession({ id: newSessionId(), source: 'text', image: null, selectedText: text.slice(0, 20000) })
+  const quote = text.slice(0, 20000)
+  const into = activeChat()
+  if (into) return addToChat(into, { quote })
+  createSession({ id: newSessionId(), source: 'text', image: null, selectedText: quote })
 }
 
 // ---------------- Sessions & streaming ----------------
@@ -316,19 +369,60 @@ function createSession(
     messages: []
   }
   if (s.autoExplain)
-    session.messages.push({ role: 'user', text: 'Explain this.', hasImage: !!init.image, at: now })
+    session.messages.push({ role: 'user', text: explainPrompt(s), auto: true, hasImage: !!init.image, at: now })
   saveSession(session)
   openChat(session.id, anchor)
   if (s.autoExplain) void run(session)
+}
+
+const explainPrompt = (s: Settings) => (s.chatLang === 'sw' ? 'Nieleze hiki.' : 'Explain this.')
+
+/** Sends a new snip or highlight into an open chat instead of opening another window. */
+async function addToChat(id: string, att: Attachment) {
+  // Finish (stop) an answer that is still streaming first, so it is saved before we add to the chat.
+  if (runs.has(id)) {
+    aborts.get(id)?.abort()
+    await runs.get(id)
+  }
+  const s = loadSession(id)
+  if (!s) return
+  const settings = getSettings()
+  if (settings.autoExplain) {
+    s.messages.push({ role: 'user', text: explainPrompt(settings), auto: true, ...att, at: Date.now() })
+    delete s.pending
+  } else {
+    s.pending = att // shown above the input; sent with the next question
+  }
+  s.updatedAt = Date.now()
+  saveSession(s)
+  emit({ sessionId: id, type: 'reload' })
+  const win = chatWins.get(id)
+  if (win && !win.isDestroyed()) {
+    win.show()
+    win.focus()
+  }
+  if (settings.autoExplain) void run(s)
 }
 
 function findProvider(ref: ModelRef | null): Provider | undefined {
   return ref ? getSettings().providers.find((p) => p.id === ref.providerId) : undefined
 }
 
-async function run(session: Session) {
+const runs = new Map<string, Promise<void>>()
+
+function run(session: Session): Promise<void> {
+  const p = answer(session).finally(() => {
+    if (runs.get(session.id) === p) runs.delete(session.id)
+  })
+  runs.set(session.id, p)
+  return p
+}
+
+async function answer(session: Session) {
   const settings = getSettings()
-  const ref = session.model ?? settings.defaultModel
+  // There's no per-chat model picker: chats always use the default model from Settings.
+  const ref = settings.defaultModel ?? session.model
+  session.model = ref
   const provider = findProvider(ref)
   if (!ref || !provider) {
     session.messages.push({
@@ -378,11 +472,14 @@ async function run(session: Session) {
       if (!(e instanceof NoVisionError)) throw e
       // Model can't read images: read the text with Windows OCR and retry.
       emit({ sessionId: session.id, type: 'status', text: 'ocr' })
-      const first = session.messages.find((m) => m.hasImage)
-      const img = sessionImagePath(session)
-      if (!first || !img) throw e
-      first.ocrText = await ocrImage(img)
-      if (!first.ocrText.trim()) throw new Error('This model cannot read images and no text was found in the snip.')
+      let found = false
+      for (const m of session.messages) {
+        const img = m.role === 'user' ? messageImagePath(session, m) : null
+        if (!img || !fs.existsSync(img)) continue
+        if (m.ocrText == null) m.ocrText = await ocrImage(img)
+        if (m.ocrText.trim()) found = true
+      }
+      if (!found) throw new Error('This model cannot read images and no text was found in the snip.')
       session.useOcr = true
       await attempt(true)
     }
@@ -399,10 +496,9 @@ async function run(session: Session) {
   } finally {
     if (aborts.get(session.id) === ac) aborts.delete(session.id)
     live.delete(session.id)
-    // Keep a model change the user made while this answer was streaming.
-    session.model = loadSession(session.id)?.model ?? session.model
     session.updatedAt = Date.now()
     saveSession(session)
+    if (provider.kind === 'studypal') emit({ sessionId: session.id, type: 'limit', limit: studypal.cachedLimit() })
     emit({ sessionId: session.id, type: 'done' })
   }
 }
@@ -416,7 +512,43 @@ function makeTitle(answer: string) {
   return (line ?? 'Screen snip').slice(0, 70)
 }
 
+/** StudyPal refusals, in the chat window's language, with the way forward. */
+function studyPalError(e: studypal.StudyPalError, sw: boolean) {
+  const time = e.meta.resetAt
+    ? new Date(e.meta.resetAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : ''
+  const upgrade = studypal.upgradeUrl()
+  switch (e.code) {
+    case 'RATE_LIMITED':
+      return sw
+        ? `**Umetumia jumbe zako zote za Wini kwa sasa.** Zitarudi saa ${time}.\n\nUnataka zaidi? [Panda daraja kwenye StudyPal](${upgrade})`
+        : `**You've used your Wini messages for now.** They come back at ${time}.\n\nNeed more? [Upgrade on StudyPal](${upgrade})`
+    case 'INSUFFICIENT_CREDITS':
+      return sw
+        ? `**AI credits zako za StudyPal zimekwisha.** Zinaongezeka tena kesho, au [ongeza kwenye StudyPal](${upgrade}).`
+        : `**Your StudyPal AI credits are used up.** They refill tomorrow, or [top up on StudyPal](${upgrade}).`
+    case 'NOT_CONNECTED':
+      return sw
+        ? '**Ingia kwenye StudyPal tena.** Fungua **Settings → Providers → StudyPal**.'
+        : '**Sign in to StudyPal again.** Open **Settings → Providers → StudyPal**.'
+    case 'OFFLINE':
+      return sw ? '**Imeshindwa kufika StudyPal.** Angalia intaneti yako.' : "**Couldn't reach StudyPal.** Check your internet connection."
+    case 'FEATURE_BUSY':
+      return sw
+        ? '**Wini ana shughuli nyingi sasa hivi.** Hukutozwa. Jaribu tena baada ya dakika moja.'
+        : '**Wini is very busy right now.** You were not charged. Please try again in a minute.'
+    case 'FEATURE_PAUSED':
+    case 'FEATURE_UNAVAILABLE':
+      return sw ? '**Wini hapatikani kwa muda kupitia StudyPal.** Hukutozwa. Jaribu tena baadaye.' : `**${e.message}**`
+    case 'ACCOUNT_SUSPENDED':
+      return sw ? '**Akaunti yako ya StudyPal imesimamishwa.**' : '**Your StudyPal account is suspended.**'
+    default:
+      return sw ? '**Kuna tatizo limetokea.** Jaribu tena.' : `**Something went wrong.**\n\n\`${e.message}\``
+  }
+}
+
 function friendlyError(e: unknown, p: Provider) {
+  if (e instanceof studypal.StudyPalError) return studyPalError(e, getSettings().chatLang === 'sw')
   const err = e as { status?: number; message?: string; cause?: { code?: string } }
   const msg = err.message ?? String(e)
   if (err.status === 401 || err.status === 403) return `**${p.name} rejected the API key.** Check it in Settings → Providers.\n\n\`${msg}\``
@@ -460,7 +592,7 @@ function applySettings(s: Settings) {
 
 function buildTray(s: Settings) {
   if (!tray) {
-    tray = new Tray(nativeImage.createFromPath(resource('tray.png')))
+    tray = new Tray(resource('icon.ico')) // .ico: Windows picks the exact tray size for the display scale
     tray.setToolTip('Wini, your screen tutor')
     tray.on('click', () => void startSnip())
   }
@@ -470,7 +602,7 @@ function buildTray(s: Settings) {
       { label: 'Explain highlighted text', accelerator: s.hotkeyText, click: () => void explainSelectedText() },
       { type: 'separator' },
       { label: 'History', click: () => openSettings('history') },
-      { label: 'Settings', click: () => openSettings('providers') },
+      { label: 'Settings', click: () => openSettings('home') },
       { type: 'separator' },
       { label: 'Quit Wini', click: () => app.quit() }
     ])
@@ -534,6 +666,23 @@ function registerIpc() {
       return { settings: getSettings(), error: (e as Error).message }
     }
   })
+  // Local servers (Ollama, LM Studio): looked for quietly, so a running one
+  // shows up without pressing anything. Returns, per provider, null when it
+  // answered or what to do to start it.
+  ipcMain.handle('provider:detectLocal', async () => {
+    const local = getSettings().providers.filter((p) => p.preset && !p.keyRequired)
+    const results = await Promise.all(
+      local.map(async (p): Promise<[string, string | null]> => {
+        try {
+          broadcast('settings:changed', await refreshModels(p.id))
+          return [p.id, null]
+        } catch (e) {
+          return [p.id, (e as Error).message]
+        }
+      })
+    )
+    return Object.fromEntries(results)
+  })
   ipcMain.handle('provider:fetchModels', async (_e, id: string) => {
     try {
       const s = await refreshModels(id)
@@ -558,17 +707,31 @@ function registerIpc() {
   ipcMain.handle('chat:get', (_e, id: string) => {
     const s = loadSession(id)
     if (!s) return null
-    const img = sessionImagePath(s)
-    const image = img && fs.existsSync(img) ? 'data:image/png;base64,' + fs.readFileSync(img).toString('base64') : null
-    return { session: s, image, streaming: aborts.has(id), partial: live.get(id) ?? '' }
+    const dataUrl = (file: string | null) =>
+      file && fs.existsSync(file) ? 'data:image/png;base64,' + fs.readFileSync(file).toString('base64') : null
+    const image = dataUrl(s.image ? path.join(sessionsDir(), s.image) : null)
+    // Later snips, keyed by file name.
+    const images: Record<string, string> = {}
+    for (const f of [s.pending?.image, ...s.messages.map((m) => m.image)]) {
+      const url = f ? dataUrl(path.join(sessionsDir(), f)) : null
+      if (f && url) images[f] = url
+    }
+    return { session: s, image, images, streaming: aborts.has(id), partial: live.get(id) ?? '' }
   })
   ipcMain.handle('chat:send', (_e, id: string, text: string) => {
     const s = loadSession(id)
     if (!s || aborts.has(id) || !text.trim()) return
     const isFirst = !s.messages.some((m) => m.role === 'user')
-    s.messages.push({ role: 'user', text: text.trim(), hasImage: isFirst && !!s.image, at: Date.now() })
+    s.messages.push({ role: 'user', text: text.trim(), hasImage: isFirst && !!s.image, ...s.pending, at: Date.now() })
+    delete s.pending
     saveSession(s)
     void run(s)
+  })
+  ipcMain.handle('chat:setLang', (_e, lang: ChatLang) => {
+    // Same setting as "Answer language" in Settings.
+    const s = saveSettings({ ...getSettings(), language: lang === 'sw' ? 'Swahili' : 'English' })
+    broadcast('settings:changed', s)
+    return s.chatLang
   })
   ipcMain.handle('chat:retry', (_e, id: string) => {
     const s = loadSession(id)
@@ -579,20 +742,47 @@ function registerIpc() {
     void run(s)
   })
   ipcMain.handle('chat:stop', (_e, id: string) => aborts.get(id)?.abort())
-  ipcMain.handle('chat:setModel', (_e, id: string, ref: ModelRef) => {
-    const s = loadSession(id)
-    if (!s) return
-    s.model = ref
-    s.useOcr = false
-    saveSession(s)
+
+  // ---- StudyPal sign-in ----
+  const studyPalResult = async <T,>(fn: () => Promise<T>) => {
+    try {
+      return { status: await fn() }
+    } catch (e) {
+      const code = e instanceof studypal.StudyPalError ? e.code : 'ERROR'
+      return { error: code, message: (e as Error).message }
+    }
+  }
+  ipcMain.handle('studypal:connect', () =>
+    studyPalResult(async () => {
+      const status = await studypal.connect()
+      let s = updateProvider(studypal.STUDYPAL_ID, {
+        models: [studypal.STUDYPAL_MODEL],
+        favorites: [studypal.STUDYPAL_MODEL],
+        enabled: true
+      })
+      // Signing in is a clear choice: StudyPal answers from now on.
+      s = saveSettings({ ...s, defaultModel: { providerId: studypal.STUDYPAL_ID, model: studypal.STUDYPAL_MODEL } })
+      broadcast('settings:changed', s)
+      return status
+    })
+  )
+  ipcMain.handle('studypal:cancel', () => studypal.cancelConnect())
+  ipcMain.handle('studypal:disconnect', async () => {
+    await studypal.disconnect()
+    let s = updateProvider(studypal.STUDYPAL_ID, { models: [], favorites: [] })
+    if (s.defaultModel?.providerId === studypal.STUDYPAL_ID) s = saveSettings({ ...s, defaultModel: null })
+    broadcast('settings:changed', s)
+  })
+  ipcMain.handle('studypal:status', (_e, force?: boolean) => studyPalResult(() => studypal.status(!!force)))
+  // The chat window's "messages left" line, only when StudyPal answers.
+  ipcMain.handle('studypal:limit', async () => {
+    if (getSettings().defaultModel?.providerId !== studypal.STUDYPAL_ID || !studypal.isConnected()) return null
+    const r = await studyPalResult(() => studypal.status())
+    return r.status ? studypal.cachedLimit() : null
   })
 
   ipcMain.on('win:close', (e) => BrowserWindow.fromWebContents(e.sender)?.close())
   ipcMain.on('win:minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize())
-  ipcMain.handle('win:pin', (e, on: boolean) => {
-    BrowserWindow.fromWebContents(e.sender)?.setAlwaysOnTop(on)
-    return on
-  })
   ipcMain.on('app:openSettings', (_e, tab?: string) => openSettings(tab))
   ipcMain.on('app:snip', () => void startSnip())
   ipcMain.on('app:openExternal', (_e, url: string) => {
@@ -623,7 +813,7 @@ app.on('web-contents-created', (_e, wc) => {
     if (!(isDev && url.startsWith(process.env.ELECTRON_RENDERER_URL!))) e.preventDefault()
   })
 })
-app.on('second-instance', () => openSettings('providers'))
+app.on('second-instance', () => openSettings('home'))
 app.on('window-all-closed', () => {
   /* keep running in the tray */
 })
@@ -640,6 +830,6 @@ app.whenReady().then(() => {
   const errors = applySettings(s)
   void startHelper().catch(() => {})
   const hidden = process.argv.includes('--hidden')
-  if (!s.defaultModel || errors.length) openSettings(errors.length ? 'general' : 'providers')
+  if (!s.defaultModel || errors.length) openSettings(errors.length ? 'general' : 'home')
   else if (!hidden) notify('Wini is ready', `Press ${s.hotkeySnip} to snip, or highlight text and press ${s.hotkeyText}.`)
 })

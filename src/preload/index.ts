@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { ChatEvent, ModelRef, Session, SessionSummary, Settings } from '../shared/types'
+import type { ChatEvent, ChatLang, Session, SessionSummary, Settings, StudyPalStatus, WiniLimit } from '../shared/types'
+
+type StudyPalResult = { status?: StudyPalStatus; error?: string; message?: string }
 
 function on<T>(channel: string, cb: (v: T) => void) {
   const h = (_e: IpcRendererEvent, v: T) => cb(v)
@@ -15,6 +17,8 @@ const api = {
     save: (s: Settings): Promise<{ settings: Settings; errors: string[] }> => ipcRenderer.invoke('settings:save', s),
     setKey: (id: string, key: string): Promise<Result> => ipcRenderer.invoke('provider:setKey', id, key),
     fetchModels: (id: string): Promise<Result> => ipcRenderer.invoke('provider:fetchModels', id),
+    /** Per local provider id: null when it answered, else what to do to start it. */
+    detectLocal: (): Promise<Record<string, string | null>> => ipcRenderer.invoke('provider:detectLocal'),
     onChanged: (cb: (s: Settings) => void) => on('settings:changed', cb),
     onTab: (cb: (tab: string) => void) => on('settings:tab', cb)
   },
@@ -27,18 +31,30 @@ const api = {
   chat: {
     get: (
       id: string
-    ): Promise<{ session: Session; image: string | null; streaming: boolean; partial: string } | null> =>
+    ): Promise<{
+      session: Session
+      image: string | null
+      images: Record<string, string>
+      streaming: boolean
+      partial: string
+    } | null> =>
       ipcRenderer.invoke('chat:get', id),
     send: (id: string, text: string) => ipcRenderer.invoke('chat:send', id, text),
     retry: (id: string) => ipcRenderer.invoke('chat:retry', id),
     stop: (id: string) => ipcRenderer.invoke('chat:stop', id),
-    setModel: (id: string, ref: ModelRef) => ipcRenderer.invoke('chat:setModel', id, ref),
+    setLang: (lang: ChatLang): Promise<ChatLang> => ipcRenderer.invoke('chat:setLang', lang),
     onEvent: (cb: (e: ChatEvent) => void) => on('chat:event', cb)
+  },
+  studypal: {
+    connect: (): Promise<StudyPalResult> => ipcRenderer.invoke('studypal:connect'),
+    cancel: () => ipcRenderer.invoke('studypal:cancel'),
+    disconnect: () => ipcRenderer.invoke('studypal:disconnect'),
+    status: (force?: boolean): Promise<StudyPalResult> => ipcRenderer.invoke('studypal:status', force),
+    limit: (): Promise<WiniLimit | null> => ipcRenderer.invoke('studypal:limit')
   },
   win: {
     close: () => ipcRenderer.send('win:close'),
-    minimize: () => ipcRenderer.send('win:minimize'),
-    pin: (on: boolean): Promise<boolean> => ipcRenderer.invoke('win:pin', on)
+    minimize: () => ipcRenderer.send('win:minimize')
   },
   app: {
     openSettings: (tab?: string) => ipcRenderer.send('app:openSettings', tab),

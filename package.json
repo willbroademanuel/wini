@@ -1,10 +1,14 @@
 {
   "name": "wini",
   "productName": "Wini",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Snip anything on your screen and get it explained by an AI tutor. Bring your own API keys.",
   "main": "out/main/index.js",
-  "author": "Wini contributors",
+  "author": {
+    "name": "WatuLab Digital",
+    "email": "info@watulab.com",
+    "url": "https://watulab.com"
+  },
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -13,7 +17,8 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "icons": "node scripts/make-icons.mjs",
-    "dist": "electron-vite build && electron-builder --win"
+    "dist": "electron-vite build && electron-builder --win",
+    "installer-art": "node scripts/make-installer-art.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
@@ -35,5 +40,6 @@
     "remark-math": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
-  }
+  },
+  "homepage": "https://watulab.com/wini/"
 }

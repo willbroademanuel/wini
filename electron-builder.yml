@@ -1,6 +1,6 @@
-appId: com.wini.app
+appId: com.watulab.wini
 productName: Wini
-copyright: Copyright © Wini contributors
+copyright: Copyright © 2026 WatuLab Digital
 directories:
   output: dist
   buildResources: resources
@@ -13,16 +13,23 @@ extraResources:
     filter:
       - helper.ps1
       - icon.png
-      - tray.png
-      - tray@2x.png
+      - icon.ico
 win:
   target:
     - target: nsis
       arch: [x64]
-  icon: resources/icon.png
+  icon: resources/icon.ico
+# A step-by-step wizard (welcome, terms, folder, shortcuts). Artwork comes from `npm run installer-art`.
 nsis:
-  oneClick: true
+  oneClick: false
   perMachine: false
+  allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  createStartMenuShortcut: true
   shortcutName: Wini
+  license: resources/installer/license.txt
+  include: resources/installer/installer.nsh
+  installerSidebar: resources/installer/art/side-hello-164.bmp
+  uninstallerSidebar: resources/installer/art/side-bye-164.bmp
+  installerHeader: resources/installer/art/header-150.bmp
   artifactName: Wini-Setup-${version}.${ext}

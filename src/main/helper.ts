@@ -9,6 +9,7 @@ let proc: ChildProcessWithoutNullStreams | null = null
 let ready: Promise<void> | null = null
 let nextId = 1
 const pending = new Map<number, Pending>()
+let escListener: (() => void) | null = null
 
 function scriptPath() {
   return app.isPackaged
@@ -27,13 +28,14 @@ export function startHelper(): Promise<void> {
     )
     const rl = readline.createInterface({ input: proc.stdout })
     rl.on('line', (line) => {
-      let msg: { ready?: boolean; id?: number; ok?: boolean; text?: string; error?: string }
+      let msg: { ready?: boolean; event?: string; id?: number; ok?: boolean; text?: string; error?: string }
       try {
         msg = JSON.parse(line.replace(/^﻿/, ''))
       } catch {
         return
       }
       if (msg.ready) return resolve()
+      if (msg.event === 'esc') return escListener?.()
       const p = msg.id != null ? pending.get(msg.id) : undefined
       if (!p) return
       pending.delete(msg.id!)
@@ -70,6 +72,12 @@ async function call(op: string, extra: Record<string, unknown> = {}, timeoutMs =
 
 export const pressCopy = () => call('copy', {}, 3000)
 export const ocrImage = async (file: string) => (await call('ocr', { path: file })).text ?? ''
+
+/** Reports Esc pressed in any app while on. Used to close the chat window from anywhere. */
+export function watchEsc(on: boolean, listener?: () => void) {
+  if (listener) escListener = listener
+  call('escwatch', { on }, 5000).catch(() => {})
+}
 
 export function stopHelper() {
   proc?.kill()

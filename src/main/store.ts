@@ -2,7 +2,7 @@ import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import type { Provider, Session, SessionSummary, Settings } from '../shared/types'
+import type { ChatMessage, Provider, Session, SessionSummary, Settings } from '../shared/types'
 import { PRESET_PROVIDERS } from './presets'
 
 const dir = () => app.getPath('userData')
@@ -33,11 +33,15 @@ const DEFAULTS: Omit<Settings, 'providers'> = {
   theme: 'system',
   level: 'auto',
   language: 'English',
+  chatLang: 'en',
   extraInstructions: '',
   defaultModel: null
 }
 
 let cache: Settings | null = null
+
+/** The chat window's SW/EN button and the Settings language are one setting. */
+const syncLang = (s: Settings): Settings => ({ ...s, chatLang: /^(ki)?swahili$/i.test(s.language.trim()) ? 'sw' : 'en' })
 
 export function getSettings(): Settings {
   if (cache) return cache
@@ -63,16 +67,16 @@ export function getSettings(): Settings {
     if (!s.preset && !PRESET_PROVIDERS.some((p) => p.id === s.id))
       providers.push({ ...s, name: s.name || 'Custom provider', kind: s.kind || 'openai', favorites: s.favorites ?? [], models: s.models ?? [] })
   for (const p of providers) p.hasKey = !!keys[p.id]
-  cache = { ...DEFAULTS, ...saved, providers }
+  cache = syncLang({ ...DEFAULTS, ...saved, providers })
   return cache
 }
 
 export function saveSettings(next: Settings): Settings {
   const keys = readKeys()
   for (const p of next.providers) p.hasKey = !!keys[p.id]
-  cache = next
-  writeJson(settingsFile(), next)
-  return next
+  cache = syncLang(next)
+  writeJson(settingsFile(), cache)
+  return cache
 }
 
 export function updateProvider(id: string, patch: Partial<Provider>): Settings {
@@ -110,6 +114,13 @@ export function getKey(providerId: string): string {
   return ''
 }
 
+// ---- Chat window size and position (remembered between chats) ----
+
+const windowFile = () => path.join(dir(), 'window.json')
+export type Bounds = { x: number; y: number; width: number; height: number }
+export const getChatBounds = () => readJson<Bounds | null>(windowFile(), null)
+export const saveChatBounds = (b: Bounds) => writeJson(windowFile(), b)
+
 // ---- Sessions (one per chat window) ----
 
 export function newSessionId() {
@@ -127,6 +138,18 @@ export function loadSession(id: string): Session | null {
 
 export function sessionImagePath(s: Session) {
   return s.image ? path.join(sessionsDir(), s.image) : null
+}
+
+/** The snip sent with a message: its own, or the session's first snip. */
+export function messageImagePath(s: Session, m: ChatMessage) {
+  if (m.image) return path.join(sessionsDir(), m.image)
+  return m.hasImage ? sessionImagePath(s) : null
+}
+
+/** Every image file a session owns. */
+export function sessionImageFiles(s: Session) {
+  const files = [s.image, s.pending?.image, ...s.messages.map((m) => m.image)].filter((f): f is string => !!f)
+  return [...new Set(files)].map((f) => path.join(sessionsDir(), f))
 }
 
 export function listSessions(): SessionSummary[] {
@@ -155,8 +178,7 @@ export function deleteSession(id: string) {
   const s = loadSession(id)
   if (!s) return
   fs.rmSync(path.join(sessionsDir(), id + '.json'), { force: true })
-  const img = sessionImagePath(s)
-  if (img) fs.rmSync(img, { force: true })
+  for (const img of sessionImageFiles(s)) fs.rmSync(img, { force: true })
 }
 
 export function clearSessions() {
